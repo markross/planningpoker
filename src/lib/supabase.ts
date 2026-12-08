@@ -9,4 +9,11 @@ if (!supabaseUrl || !supabaseAnonKey) {
   )
 }
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey)
+// Run the realtime heartbeat in a Web Worker: browsers throttle main-thread
+// timers in background tabs, which lets the server time out the socket.
+// realtime-js throws if enabled where Worker is unavailable (e.g. jsdom).
+const canUseWorker = typeof window !== 'undefined' && 'Worker' in window
+
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+  realtime: { worker: canUseWorker },
+})
