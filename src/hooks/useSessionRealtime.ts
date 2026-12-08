@@ -52,6 +52,12 @@ interface UseSessionRealtimeParams {
   readonly onReveal: () => void
   readonly onClear: () => void
   readonly onReset: () => void
+  /**
+   * Called on every successful (re)subscription. Realtime does not replay
+   * events sent before subscribing or while disconnected, so callers should
+   * refetch state here.
+   */
+  readonly onSubscribed: () => void
 }
 
 interface UseSessionRealtimeResult {
@@ -70,6 +76,7 @@ export function useSessionRealtime({
   onReveal,
   onClear,
   onReset,
+  onSubscribed,
 }: UseSessionRealtimeParams): UseSessionRealtimeResult {
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null)
 
@@ -79,12 +86,14 @@ export function useSessionRealtime({
   const onRevealRef = useRef(onReveal)
   const onClearRef = useRef(onClear)
   const onResetRef = useRef(onReset)
+  const onSubscribedRef = useRef(onSubscribed)
 
   useEffect(() => { onVoteChangeRef.current = onVoteChange }, [onVoteChange])
   useEffect(() => { onPlayerJoinRef.current = onPlayerJoin }, [onPlayerJoin])
   useEffect(() => { onRevealRef.current = onReveal }, [onReveal])
   useEffect(() => { onClearRef.current = onClear }, [onClear])
   useEffect(() => { onResetRef.current = onReset }, [onReset])
+  useEffect(() => { onSubscribedRef.current = onSubscribed }, [onSubscribed])
 
   useEffect(() => {
     if (!sessionCode || !sessionId || !userId || !displayName) return
@@ -142,10 +151,17 @@ export function useSessionRealtime({
       // Presence sync — could expose online users if needed
     })
 
-    // NOW subscribe after all listeners are registered
-    ch.subscribe(async (status) => {
+    // NOW subscribe after all listeners are registered.
+    // realtime-js re-invokes this callback with SUBSCRIBED each time it
+    // rejoins after a dropped connection (e.g. a backgrounded or frozen tab).
+    ch.subscribe(async (status, err) => {
       if (status === 'SUBSCRIBED') {
+        onSubscribedRef.current()
         await ch.track({ userId, displayName })
+        return
+      }
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        console.warn(`Realtime channel ${status}; will retry`, err)
       }
     })
 
